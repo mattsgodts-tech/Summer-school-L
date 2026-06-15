@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Lucie's Oefenavontuur 🦊</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>body { margin: 0; }</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef } = React;
+
+// Bewaar voortgang lokaal in de browser
+if (!window.storage) {
+  // Robuuste opslag: schrijft naar localStorage ÉN een langlevende cookie als back-up.
+  // Bij het lezen wordt de meest gevulde bron gekozen, zodat voortgang niet verloren gaat
+  // als één van beide gewist wordt.
+  const leesCookie = (naam) => {
+    const m = document.cookie.match(new RegExp('(?:^|; )' + naam + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : null;
+  };
+  const schrijfCookie = (naam, waarde) => {
+    // 2 jaar geldig
+    document.cookie = naam + '=' + encodeURIComponent(waarde) + '; max-age=' + (60*60*24*730) + '; path=/; SameSite=Lax';
+  };
+  window.storage = {
+    async get(key) {
+      let v = null;
+      try { v = localStorage.getItem(key); } catch {}
+      const c = leesCookie(key);
+      // kies de bron met de meeste data (langste string = meeste voortgang)
+      if (!v && c) v = c;
+      else if (v && c && c.length > v.length) v = c;
+      return v == null ? null : { key, value: v };
+    },
+    async set(key, value) {
+      try { localStorage.setItem(key, value); } catch {}
+      try { schrijfCookie(key, value); } catch {}
+      return { key, value };
+    },
+  };
+}
+
+
+/* ════════════════════════════════════════════════════════════════════
+   LUCIE'S ZOMERSCHOOL — v2
+   Afgestemd op Vlaamse leerplandoelen einde 1ste leerjaar (ZILL/GO!)
+   + uitdaging richting start 2de leerjaar (brug over 10, getallen tot 20)
+   ════════════════════════════════════════════════════════════════════ */
+
+// ─── HULPFUNCTIES ────────────────────────────────────────────────────
+const rnd = (n) => Math.floor(Math.random() * n);
+const pick = (arr) => arr[rnd(arr.length)];
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = rnd(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const todayKey = () => new Date().toISOString().slice(0, 10);
+
+function speak(text) {
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "nl-BE";
+    u.rate = 0.85;
+    const voices = window.speechSynthesis.getVoices();
+    const nl = voices.find(v => v.lang === "nl-BE") || voices.find(v => v.lang.startsWith("nl"));
+    if (nl) u.voice = nl;
+    window.speechSynthesis.speak(u);
+  } catch {}
+}
+
+// ─── OEFENSTOF (per niveau) ──────────────────────────────────────────
+
+// Optellen: L1 tot 10 · L2 tot 20 zonder brug · L3 mét brug over 10
+function genOptellen(level) {
+  if (level === 1) { const a = rnd(9) + 1; const b = rnd(10 - a) + 0; return { a, b }; }
+  if (level === 2) {
+    // tot 20 zonder brug: bv. 12+5, 14+3, 10+6
+    const a = rnd(9) + 10; const b = rnd(19 - a) ; return { a, b: Math.max(1, b) };
+  }
+  // brug over 10: a in 5..9, b zodat som 11..15
+  const a = rnd(5) + 5; const b = rnd(Math.min(9, 15 - a) - (11 - a) + 1) + (11 - a);
+  return { a, b };
+}
+
+// Aftrekken: L1 tot 10 · L2 tot 20 zonder brug · L3 mét brug
+function genAftrekken(level) {
+  if (level === 1) { const a = rnd(9) + 2; const b = rnd(a - 1) + 1; return { a, b }; }
+  if (level === 2) { const a = rnd(9) + 11; const b = rnd(a - 11) + 1; return { a, b }; }
+  const a = rnd(5) + 11; const bMin = a - 9; const b = rnd(a - 10 - bMin + 1) + bMin + (a-10);
+  // zorg dat a-b < 10 en b > a-10 → brug
+  const bb = Math.max(a - 9, rnd(9 - (a - 10)) + (a - 10) + 1);
+  return { a, b: Math.min(9, bb) };
+}
+
+function genSplitsen(level) {
+  const totaal = level === 1 ? rnd(6) + 5 : 10; // L2+: splitsingen van 10 automatiseren
+  const deel = rnd(totaal - 1) + 1;
+  return { totaal, deel };
+}
+
+const SPELLING = {
+  1: [ // klankzuiver mkm
+    "vis","bal","pen","mug","jas","bos","pit","kam","zon","wip",
+    "net","tak","mes","kip","bus","pot","ree","muur","boom","raam",
+  ],
+  2: [ // sch-, -ng, -nk, tweeklanken (einde 1ste lj)
+    "school","schip","schoen","ring","bang","bank","vink","tang",
+    "huis","trein","boot","dief","duim","reus","koek","muis","feest","kous",
+  ],
+  3: [ // medeklinkerclusters (start 2de lj)
+    "straat","sprong","plant","kwast","stoel","klimt","drinkt",
+    "zwaan","kroon","fluit","spook","gras","klein","sneeuw","brief","vlieg",
+  ],
+};
+
+const LEZEN = {
+  1: [
+    { zin: "De vis zwemt in de kom.", vraag: "Waar zwemt de vis?", opties: ["in de kom", "in de zee", "in bad"], juist: 0 },
+    { zin: "De kat zit op het dak.", vraag: "Wie zit op het dak?", opties: ["de hond", "de kat", "de muis"], juist: 1 },
+    { zin: "Pap bakt een ei in de pan.", vraag: "Wat bakt pap?", opties: ["een ei", "een vis", "een koek"], juist: 0 },
+    { zin: "De maan schijnt in de nacht.", vraag: "Wanneer schijnt de maan?", opties: ["in de dag", "in de nacht", "nooit"], juist: 1 },
+  ],
+  2: [
+    { zin: "Lucie fietst naar school met haar rode fiets.", vraag: "Welke kleur heeft de fiets?", opties: ["blauw", "groen", "rood"], juist: 2 },
+    { zin: "De hond rent achter de bal aan in het park.", vraag: "Waar rent de hond?", opties: ["in het park", "in huis", "op straat"], juist: 0 },
+    { zin: "Oma bakt een taart voor het feest van morgen.", vraag: "Voor wanneer is de taart?", opties: ["vandaag", "morgen", "gisteren"], juist: 1 },
+    { zin: "In de herfst vallen de blaadjes van de boom.", vraag: "Wanneer vallen de blaadjes?", opties: ["in de zomer", "in de lente", "in de herfst"], juist: 2 },
+    { zin: "De trein vertrekt om tien uur van het station.", vraag: "Hoe laat vertrekt de trein?", opties: ["om tien uur", "om twee uur", "om acht uur"], juist: 0 },
+  ],
+  3: [
+    { zin: "Toms konijn heet Flap. Flap eet graag wortels, maar sla vindt hij niet lekker.", vraag: "Wat eet Flap graag?", opties: ["sla", "wortels", "brood"], juist: 1 },
+    { zin: "Eerst doet Lien haar jas aan, dan haar muts. Buiten is het koud en het sneeuwt.", vraag: "Welk seizoen is het?", opties: ["zomer", "winter", "lente"], juist: 1 },
+    { zin: "Sam wil zwemmen, maar het zwembad is dicht. Daarom gaat hij naar de speeltuin.", vraag: "Waar gaat Sam naartoe?", opties: ["het zwembad", "naar huis", "de speeltuin"], juist: 2 },
+    { zin: "De bakker staat al om vijf uur op. Hij bakt brood, koeken en taarten voor de winkel.", vraag: "Hoe laat staat de bakker op?", opties: ["om vijf uur", "om negen uur", "om zeven uur"], juist: 0 },
+  ],
+};
+
+const STICKERS = ["🦄","🐬","🦊","🌈","🚀","🐢","🦋","⚽","🎨","🐱","🍦","🎸","🐼","🌻","🛼","🦁","🧁","🪐","🐸","🎪"];
+
+// ─── KLEINE COMPONENTEN ──────────────────────────────────────────────
+
+function Confetti() {
+  const items = Array.from({ length: 24 }, (_, i) => ({
+    left: rnd(100), delay: Math.random() * 0.8, emoji: pick(["🎉","⭐","✨","🎊","💛"]),
+  }));
+  return (
+    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", overflow: "hidden", zIndex: 50 }}>
+      {items.map((it, i) => (
+        <div key={i} style={{
+          position: "absolute", top: -40, left: `${it.left}%`, fontSize: 26,
+          animation: `confFall 2.4s ${it.delay}s ease-in forwards`,
+        }}>{it.emoji}</div>
+      ))}
+    </div>
+  );
+}
+
+function NumPad({ value, onChange, onSubmit, disabled }) {
+  const press = (d) => { if (value.length < 2) onChange(value + d); };
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(3,72px)", gap: 10, justifyContent: "center" }}>
+      {[1,2,3,4,5,6,7,8,9].map(d => (
+        <button key={d} className="pad-btn" disabled={disabled} onClick={() => press(String(d))}>{d}</button>
+      ))}
+      <button className="pad-btn pad-del" disabled={disabled} onClick={() => onChange(value.slice(0, -1))}>⌫</button>
+      <button className="pad-btn" disabled={disabled} onClick={() => press("0")}>0</button>
+      <button className="pad-btn pad-ok" disabled={disabled || value === ""} onClick={onSubmit}>✓</button>
+    </div>
+  );
+}
+
+function DotsHint({ a, b }) {
+  // visuele hulp: blokjes per vijf gegroepeerd
+  const row = (n, color) => (
+    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center", maxWidth: 240 }}>
+      {Array.from({ length: n }, (_, i) => (
+        <span key={i} style={{
+          width: 18, height: 18, borderRadius: 5, background: color,
+          marginRight: (i + 1) % 5 === 0 ? 10 : 0,
+        }} />
+      ))}
+    </div>
+  );
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center", margin: "10px 0" }}>
+      {row(a, "#5b8def")}
+      {b !== undefined && row(b, "#f2a541")}
+    </div>
+  );
+}
+
+function AnalogClock({ hour }) {
+  const angle = (hour % 12) * 30 - 90;
+  const hx = 60 + 28 * Math.cos((angle * Math.PI) / 180);
+  const hy = 60 + 28 * Math.sin((angle * Math.PI) / 180);
+  return (
+    <svg width="140" height="140" viewBox="0 0 120 120">
+      <circle cx="60" cy="60" r="56" fill="#fff" stroke="#5b4a9e" strokeWidth="5" />
+      {Array.from({ length: 12 }, (_, i) => {
+        const a = (i * 30 - 60) * Math.PI / 180;
+        return (
+          <text key={i} x={60 + 44 * Math.cos(a)} y={60 + 44 * Math.sin(a) + 5}
+            textAnchor="middle" fontSize="11" fontWeight="700" fill="#3a2d6e">{i + 1}</text>
+        );
+      })}
+      <line x1="60" y1="60" x2={hx} y2={hy} stroke="#e0556b" strokeWidth="6" strokeLinecap="round" />
+      <line x1="60" y1="60" x2="60" y2="20" stroke="#3a2d6e" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="60" cy="60" r="5" fill="#3a2d6e" />
+    </svg>
+  );
+}
+
+function Mascotte({ mood }) {
+  const face = mood === "blij" ? "🦊" : mood === "super" ? "🦊✨" : "🦊";
+  const tekst = mood === "super" ? "WAUW!" : mood === "blij" ? "Goed bezig!" : "Jij kan dit!";
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "center" }}>
+      <span style={{ fontSize: 34 }}>{face}</span>
+      <span style={{ fontSize: 14, fontWeight: 700, color: "#7a5fc4", background: "#f3eeff",
+        padding: "6px 12px", borderRadius: "14px 14px 14px 2px" }}>{tekst}</span>
+    </div>
+  );
+}
+
+// ─── GENERIEKE OEFEN-WRAPPER (2 kansen + hint = succesbeleving) ──────
+function useTweeKansen(totalQuestions, onModuleDone) {
+  const [idx, setIdx] = useState(0);
+  const [score, setScore] = useState(0);
+  const [poging, setPoging] = useState(1);
+  const [feedback, setFeedback] = useState(null); // {type:'goed'|'bijna'|'oplossing', msg}
+  const [showHint, setShowHint] = useState(false);
+
+  function verwerk(correct, juisteAntwoord) {
+    if (correct) {
+      setScore(s => s + (poging === 1 ? 1 : 0.5));
+      setFeedback({ type: "goed", msg: poging === 1 ? pick(["Super! ⭐","Knap! 🎉","Juist! 💪","Top! 🌟"]) : "Goed verbeterd! 👍" });
+      setTimeout(volgende, 1000);
+    } else if (poging === 1) {
+      setPoging(2);
+      setShowHint(true);
+      setFeedback({ type: "bijna", msg: "Bijna! Kijk naar de hulp en probeer nog eens 🔍" });
+      setTimeout(() => setFeedback(null), 1600);
+    } else {
+      setFeedback({ type: "oplossing", msg: `Het juiste antwoord is: ${juisteAntwoord}` });
+      setTimeout(volgende, 1800);
+    }
+  }
+  function volgende() {
+    setFeedback(null); setShowHint(false); setPoging(1);
+    if (idx + 1 >= totalQuestions) onModuleDone(scoreRef.current);
+    else setIdx(i => i + 1);
+  }
+  const scoreRef = useRef(score);
+  useEffect(() => { scoreRef.current = score; }, [score]);
+  return { idx, score, poging, feedback, showHint, verwerk };
+}
+
+// ─── MODULE: REKENEN (optellen / aftrekken) ──────────────────────────
+function RekenModule({ soort, level, aantal, onDone }) {
+  // Oplopende moeilijkheid binnen de sessie: laatste 2 vragen = bonus op niveau+1
+  const [vragen] = useState(() =>
+    Array.from({ length: aantal }, (_, i) => {
+      const bonus = i >= aantal - 2 && level < 3;
+      const lvl = bonus ? level + 1 : level;
+      const v = soort === "plus" ? genOptellen(lvl) : genAftrekken(lvl);
+      return { ...v, bonus };
+    })
+  );
+  const t = useTweeKansen(aantal, (score) => onDone(score, aantal));
+  const [input, setInput] = useState("");
+  const { a, b, bonus } = vragen[t.idx];
+  const juist = soort === "plus" ? a + b : a - b;
+
+  function submit() {
+    t.verwerk(parseInt(input) === juist, juist);
+    setInput("");
+  }
+
+  const kleur = soort === "plus" ? "#4a90d9" : "#e0556b";
+  return (
+    <div className="card">
+      <div className="badge" style={{ background: kleur }}>
+        {soort === "plus" ? "➕ Plussommen" : "➖ Minsommen"} · niveau {level}
+      </div>
+      {bonus && <div style={{ fontSize: 14, fontWeight: 800, color: "#d4880f", marginBottom: 6 }}>⚡ Bonusvraag — net iets pittiger!</div>}
+      <div className="voortgang">
+        {Array.from({ length: aantal }, (_, i) => (
+          <span key={i} className={`stip ${i < t.idx ? "klaar" : i === t.idx ? "nu" : ""}`} />
+        ))}
+      </div>
+      <div className="grote-som">{a} {soort === "plus" ? "+" : "−"} {b} = <span style={{ color: kleur }}>{input || "?"}</span></div>
+      {t.showHint && (soort === "plus"
+        ? <DotsHint a={a} b={b} />
+        : <DotsHint a={a} />)}
+      {t.showHint && soort === "plus" && a < 10 && a + b > 10 && (
+        <p className="hint-tekst">💡 Maak eerst 10: {a} + {10 - a} = 10, en dan nog {b - (10 - a)} erbij!</p>
+      )}
+      {t.feedback && <div className={`feedback fb-${t.feedback.type}`}>{t.feedback.msg}</div>}
+      <NumPad value={input} onChange={setInput} onSubmit={submit} disabled={!!t.feedback && t.feedback.type !== "bijna"} />
+    </div>
+  );
+}
+
+// ─── MODULE: SPLITSEN (huisjes zoals Wiskanjers) ─────────────────────
+function SplitsModule({ level, aantal, onDone }) {
+  // Laatste 2 = bonus: altijd splitsen van 10 (automatiseren richting 2de leerjaar)
+  const [vragen] = useState(() =>
+    Array.from({ length: aantal }, (_, i) => {
+      const bonus = i >= aantal - 2;
+      return { ...genSplitsen(bonus ? 2 : level), bonus };
+    })
+  );
+  const t = useTweeKansen(aantal, (score) => onDone(score, aantal));
+  const [input, setInput] = useState("");
+  const { totaal, deel, bonus } = vragen[t.idx];
+  const juist = totaal - deel;
+
+  function submit() { t.verwerk(parseInt(input) === juist, juist); setInput(""); }
+
+  return (
+    <div className="card">
+      <div className="badge" style={{ background: "#e8852e" }}>🏠 Splitshuisjes · niveau {level}</div>
+      <div className="voortgang">
+        {Array.from({ length: aantal }, (_, i) => (
+          <span key={i} className={`stip ${i < t.idx ? "klaar" : i === t.idx ? "nu" : ""}`} />
+        ))}
+      </div>
+      {/* Huisje */}
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", margin: "8px 0 16px" }}>
+        <div style={{ width: 0, height: 0, borderLeft: "70px solid transparent",
+          borderRight: "70px solid transparent", borderBottom: "36px solid #e8852e" }} />
+        <div style={{ background: "#fde8cd", border: "3px solid #e8852e", borderTop: "none",
+          padding: "8px 30px 14px", borderRadius: "0 0 14px 14px",
+          display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <div style={{ fontSize: 36, fontWeight: 900, color: "#7a4010" }}>{totaal}</div>
+          <div style={{ display: "flex", gap: 14 }}>
+            <div className="huis-vak">{deel}</div>
+            <div className="huis-vak huis-leeg">{input || "?"}</div>
+          </div>
+        </div>
+      </div>
+      {t.showHint && <DotsHint a={deel} b={juist} />}
+      {t.feedback && <div className={`feedback fb-${t.feedback.type}`}>{t.feedback.msg}</div>}
+      <NumPad value={input} onChange={setInput} onSubmit={submit} disabled={!!t.feedback && t.feedback.type !== "bijna"} />
+    </div>
+  );
+}
+
+// ─── MODULE: SPELLING (dictee met letterblokjes) ─────────────────────
+function SpellingModule({ level, aantal, onDone }) {
+  // Laatste woord = bonuswoord uit het volgende niveau
+  const [woorden] = useState(() => {
+    const basis = shuffle(SPELLING[level]).slice(0, level < 3 ? aantal - 1 : aantal);
+    if (level < 3) basis.push(pick(SPELLING[level + 1]));
+    return basis;
+  });
+  const t = useTweeKansen(aantal, (score) => onDone(score, aantal));
+  const woord = woorden[t.idx];
+  const [gekozen, setGekozen] = useState([]);
+  const [tiles, setTiles] = useState([]);
+
+  useEffect(() => {
+    // letterblokjes: letters van het woord + 3 afleiders, geschud
+    const afleiders = shuffle("abdefgijklmnoprstuvz".split("").filter(l => !woord.includes(l))).slice(0, 3);
+    setTiles(shuffle([...woord.split(""), ...afleiders]).map((l, i) => ({ id: i, letter: l, gebruikt: false })));
+    setGekozen([]);
+    const timer = setTimeout(() => speak(woord), 600);
+    return () => clearTimeout(timer);
+  }, [t.idx, woord]);
+
+  function kies(tile) {
+    if (tile.gebruikt || gekozen.length >= woord.length) return;
+    setGekozen([...gekozen, tile]);
+    setTiles(tiles.map(x => x.id === tile.id ? { ...x, gebruikt: true } : x));
+  }
+  function verwijderLaatste() {
+    if (!gekozen.length) return;
+    const laatste = gekozen[gekozen.length - 1];
+    setGekozen(gekozen.slice(0, -1));
+    setTiles(tiles.map(x => x.id === laatste.id ? { ...x, gebruikt: false } : x));
+  }
+  function controleer() {
+    const antwoord = gekozen.map(g => g.letter).join("");
+    const ok = antwoord === woord;
+    t.verwerk(ok, woord);
+    if (!ok) {
+      // reset keuze voor 2de poging
+      setTimeout(() => {
+        setGekozen([]);
+        setTiles(ts => ts.map(x => ({ ...x, gebruikt: false })));
+      }, 800);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="badge" style={{ background: "#9b59b6" }}>🔤 Dictee · niveau {level}</div>
+      {level < 3 && t.idx === aantal - 1 && (
+        <div style={{ fontSize: 14, fontWeight: 800, color: "#d4880f", marginBottom: 6 }}>⚡ Bonuswoord — net iets pittiger!</div>
+      )}
+      <div className="voortgang">
+        {Array.from({ length: aantal }, (_, i) => (
+          <span key={i} className={`stip ${i < t.idx ? "klaar" : i === t.idx ? "nu" : ""}`} />
+        ))}
+      </div>
+      <button className="luister-btn" onClick={() => speak(woord)}>🔊 Luister naar het woord</button>
+      {t.showHint && (
+        <p className="hint-tekst">💡 Het woord heeft {woord.length} letters en begint met "{woord[0]}"</p>
+      )}
+      {/* Antwoordvakjes */}
+      <div style={{ display: "flex", gap: 6, justifyContent: "center", margin: "16px 0" }}>
+        {woord.split("").map((_, i) => (
+          <div key={i} className="spel-vak" onClick={i === gekozen.length - 1 ? verwijderLaatste : undefined}>
+            {gekozen[i]?.letter || ""}
+          </div>
+        ))}
+        {gekozen.length > 0 && (
+          <button onClick={verwijderLaatste} style={{ background: "#fde0e0", border: "2px solid #e08080",
+            borderRadius: 8, fontSize: 18, padding: "0 12px", cursor: "pointer" }}>⌫</button>
+        )}
+      </div>
+      {/* Letterblokjes */}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center", marginBottom: 16 }}>
+        {tiles.map(tile => (
+          <button key={tile.id} className="letter-tile" disabled={tile.gebruikt}
+            onClick={() => kies(tile)}>{tile.letter}</button>
+        ))}
+      </div>
+      {t.feedback && <div className={`feedback fb-${t.feedback.type}`}>{t.feedback.msg}</div>}
+      {!t.feedback && (
+        <button className="btn-groot" disabled={gekozen.length !== woord.length} onClick={controleer}>
+          Controleer ✓
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ─── MODULE: LEZEN ───────────────────────────────────────────────────
+function LeesModule({ level, aantal, onDone }) {
+  const [items] = useState(() => shuffle(LEZEN[level]).slice(0, Math.min(aantal, LEZEN[level].length)));
+  const totaal = items.length;
+  const [idx, setIdx] = useState(0);
+  const [fase, setFase] = useState("lees");
+  const [score, setScore] = useState(0);
+  const [feedback, setFeedback] = useState(null);
+  const [fout, setFout] = useState(false);
+  const item = items[idx];
+
+  function antwoord(i) {
+    if (i === item.juist) {
+      setScore(s => s + (fout ? 0.5 : 1));
+      setFeedback({ type: "goed", msg: pick(["Goed gelezen! 📚","Juist! ⭐","Knap! 🎉"]) });
+      setTimeout(() => {
+        setFeedback(null); setFout(false);
+        if (idx + 1 >= totaal) onDone(score + (fout ? 0.5 : 1), totaal);
+        else { setIdx(idx + 1); setFase("lees"); }
+      }, 1100);
+    } else if (!fout) {
+      setFout(true);
+      setFeedback({ type: "bijna", msg: "Lees de zin nog eens goed 🔍" });
+      setTimeout(() => { setFeedback(null); setFase("lees"); }, 1400);
+    } else {
+      setFeedback({ type: "oplossing", msg: `Het antwoord was: ${item.opties[item.juist]}` });
+      setTimeout(() => {
+        setFeedback(null); setFout(false);
+        if (idx + 1 >= totaal) onDone(score, totaal);
+        else { setIdx(idx + 1); setFase("lees"); }
+      }, 1800);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="badge" style={{ background: "#27ae60" }}>📖 Lezen · niveau {level}</div>
+      <div className="voortgang">
+        {Array.from({ length: totaal }, (_, i) => (
+          <span key={i} className={`stip ${i < idx ? "klaar" : i === idx ? "nu" : ""}`} />
+        ))}
+      </div>
+      <div className="lees-zin">{item.zin}</div>
+      {fase === "lees" ? (
+        <>
+          <button className="luister-btn" onClick={() => speak(item.zin)}>🔊 Lees voor</button>
+          <button className="btn-groot" onClick={() => setFase("vraag")} style={{ marginTop: 12 }}>
+            Ik heb het gelezen →
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="lees-vraag">🤔 {item.vraag}</div>
+          {feedback && <div className={`feedback fb-${feedback.type}`}>{feedback.msg}</div>}
+          {!feedback && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {item.opties.map((opt, i) => (
+                <button key={i} className="optie-btn" onClick={() => antwoord(i)}>{opt}</button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── MODULE: UITDAGING VAN DE DAG (klok / getallenrij) ───────────────
+function UitdagingModule({ onDone }) {
+  const [type] = useState(() => pick(["klok", "buren", "tellen"]));
+  const aantal = 4;
+  const [idx, setIdx] = useState(0);
+  const [score, setScore] = useState(0);
+  const [feedback, setFeedback] = useState(null);
+  const [vragen] = useState(() => {
+    if (type === "klok") return Array.from({ length: aantal }, () => {
+      const uur = rnd(12) + 1;
+      const opts = shuffle([uur, ((uur + rnd(3)) % 12) + 1, ((uur + 5 + rnd(4)) % 12) + 1].filter((v, i, a) => a.indexOf(v) === i));
+      while (opts.length < 3) { const x = rnd(12) + 1; if (!opts.includes(x)) opts.push(x); }
+      return { uur, opties: shuffle(opts.slice(0, 3)) };
+    });
+    if (type === "buren") return Array.from({ length: aantal }, () => {
+      const n = rnd(17) + 2; return { n };
+    });
+    return Array.from({ length: aantal }, () => {
+      const start = rnd(14) + 1; const stap = pick([1, 2]);
+      return { reeks: [start, start + stap, start + 2 * stap], juist: start + 3 * stap };
+    });
+  });
+
+  function check(ok, juisteTekst) {
+    if (ok) {
+      setScore(s => s + 1);
+      setFeedback({ type: "goed", msg: "Super! ⭐" });
+    } else {
+      setFeedback({ type: "oplossing", msg: `Het was: ${juisteTekst}` });
+    }
+    setTimeout(() => {
+      setFeedback(null);
+      if (idx + 1 >= aantal) onDone(ok ? score + 1 : score, aantal);
+      else setIdx(i => i + 1);
+    }, 1300);
+  }
+
+  const [input, setInput] = useState("");
+  const v = vragen[idx];
+
+  return (
+    <div className="card">
+      <div className="badge" style={{ background: "#d4a017" }}>
+        ⚡ Uitdaging: {type === "klok" ? "klokkijken" : type === "buren" ? "buurgetallen" : "verder tellen"}
+      </div>
+      <div className="voortgang">
+        {Array.from({ length: aantal }, (_, i) => (
+          <span key={i} className={`stip ${i < idx ? "klaar" : i === idx ? "nu" : ""}`} />
+        ))}
+      </div>
+
+      {type === "klok" && (
+        <>
+          <p style={{ fontWeight: 700, marginBottom: 8 }}>Hoe laat is het?</p>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}><AnalogClock hour={v.uur} /></div>
+          {feedback && <div className={`feedback fb-${feedback.type}`}>{feedback.msg}</div>}
+          {!feedback && (
+            <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+              {v.opties.map(o => (
+                <button key={o} className="optie-btn" style={{ minWidth: 90 }}
+                  onClick={() => check(o === v.uur, `${v.uur} uur`)}>{o} uur</button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {type === "buren" && (
+        <>
+          <p style={{ fontWeight: 700, marginBottom: 12 }}>Welk getal komt <u>na</u> {v.n}?</p>
+          <div className="grote-som">{v.n} → <span style={{ color: "#d4a017" }}>{input || "?"}</span></div>
+          {feedback && <div className={`feedback fb-${feedback.type}`}>{feedback.msg}</div>}
+          <NumPad value={input} onChange={setInput}
+            onSubmit={() => { check(parseInt(input) === v.n + 1, v.n + 1); setInput(""); }}
+            disabled={!!feedback} />
+        </>
+      )}
+
+      {type === "tellen" && (
+        <>
+          <p style={{ fontWeight: 700, marginBottom: 12 }}>Wat komt er na?</p>
+          <div className="grote-som" style={{ fontSize: 34 }}>
+            {v.reeks.join(" · ")} · <span style={{ color: "#d4a017" }}>{input || "?"}</span>
+          </div>
+          {feedback && <div className={`feedback fb-${feedback.type}`}>{feedback.msg}</div>}
+          <NumPad value={input} onChange={setInput}
+            onSubmit={() => { check(parseInt(input) === v.juist, v.juist); setInput(""); }}
+            disabled={!!feedback} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── BACK-UP / HERSTEL ───────────────────────────────────────────────
+function BackupScherm({ huidig, opHerstel, terug }) {
+  const code = btoa(unescape(encodeURIComponent(JSON.stringify(huidig))));
+  const [invoer, setInvoer] = useState("");
+  const [gekopieerd, setGekopieerd] = useState(false);
+  const [fout, setFout] = useState(false);
+
+  function kopieer() {
+    try {
+      navigator.clipboard.writeText(code);
+      setGekopieerd(true);
+      setTimeout(() => setGekopieerd(false), 2000);
+    } catch {}
+  }
+  function herstel() {
+    try {
+      const d = JSON.parse(decodeURIComponent(escape(atob(invoer.trim()))));
+      opHerstel(d);
+    } catch {
+      setFout(true);
+      setTimeout(() => setFout(false), 2500);
+    }
+  }
+
+  return (
+    <div className="card" style={{ textAlign: "left" }}>
+      <div className="badge" style={{ background: "#5b8def" }}>💾 Voortgang bewaren</div>
+      <p style={{ fontSize: 14, color: "#5a4d8e", marginBottom: 14, lineHeight: 1.5 }}>
+        De voortgang wordt automatisch bewaard op dit toestel. Wil je naar een nieuw toestel
+        overzetten? Kopieer dan deze code en plak hem daar.
+      </p>
+
+      <div style={{ fontSize: 12, fontWeight: 800, color: "#a89cc8", marginBottom: 4 }}>JOUW CODE</div>
+      <textarea readOnly value={code} style={{
+        width: "100%", height: 64, fontSize: 11, padding: 8, borderRadius: 10,
+        border: "2px solid #d4cbee", resize: "none", fontFamily: "monospace", color: "#5a4d8e" }} />
+      <button className="btn-groot" style={{ width: "100%", marginTop: 8, fontSize: 16 }} onClick={kopieer}>
+        {gekopieerd ? "✅ Gekopieerd!" : "📋 Kopieer code"}
+      </button>
+
+      <div style={{ borderTop: "2px dashed #e4ddf2", margin: "20px 0 14px" }} />
+
+      <div style={{ fontSize: 12, fontWeight: 800, color: "#a89cc8", marginBottom: 4 }}>CODE HERSTELLEN</div>
+      <textarea value={invoer} onChange={(e) => setInvoer(e.target.value)} placeholder="Plak hier een code van een ander toestel..."
+        style={{ width: "100%", height: 64, fontSize: 11, padding: 8, borderRadius: 10,
+        border: "2px solid #d4cbee", resize: "none", fontFamily: "monospace" }} />
+      {fout && <p style={{ color: "#c0506a", fontSize: 13, fontWeight: 700, margin: "6px 0" }}>❌ Deze code klopt niet</p>}
+      <button className="btn-groot" style={{ width: "100%", marginTop: 8, fontSize: 16, background: "#6fc47a", boxShadow: "0 4px 0 #4d9e58" }}
+        disabled={!invoer.trim()} onClick={herstel}>
+        ↩️ Herstel deze voortgang
+      </button>
+
+      <button onClick={terug} style={{ width: "100%", marginTop: 16, background: "none", border: "none",
+        color: "#a89cc8", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+        ← Terug
+      </button>
+    </div>
+  );
+}
+
+// ─── HOOFDAPP ────────────────────────────────────────────────────────
+const DAGPLAN = [
+  { id: "plus", naam: "Plussommen", icoon: "➕", aantal: 8 },
+  { id: "min", naam: "Minsommen", icoon: "➖", aantal: 6 },
+  { id: "splits", naam: "Splitshuisjes", icoon: "🏠", aantal: 6 },
+  { id: "spelling", naam: "Dictee", icoon: "🔤", aantal: 5 },
+  { id: "lezen", naam: "Lezen", icoon: "📖", aantal: 4 },
+  { id: "uitdaging", naam: "Uitdaging", icoon: "⚡", aantal: 4 },
+];
+
+function LucieZomerschool() {
+  const [scherm, setScherm] = useState("home");
+  const [moduleIdx, setModuleIdx] = useState(0);
+  const [scores, setScores] = useState({});
+  const [niveaus, setNiveaus] = useState({ plus: 1, min: 1, splits: 1, spelling: 1, lezen: 1 });
+  const [stickers, setStickers] = useState([]);
+  const [streak, setStreak] = useState(0);
+  const [laatsteDag, setLaatsteDag] = useState(null);
+  const [confetti, setConfetti] = useState(false);
+  const [geladen, setGeladen] = useState(false);
+
+  // Laad voortgang
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await window.storage.get("lucie-voortgang");
+        if (r?.value) {
+          const d = JSON.parse(r.value);
+          setNiveaus(d.niveaus || niveaus);
+          setStickers(d.stickers || []);
+          setStreak(d.streak || 0);
+          setLaatsteDag(d.laatsteDag || null);
+        }
+      } catch {}
+      setGeladen(true);
+    })();
+  }, []);
+
+  async function bewaar(nieuw) {
+    try {
+      await window.storage.set("lucie-voortgang", JSON.stringify(nieuw));
+    } catch {}
+  }
+
+  function start() {
+    setScores({});
+    setModuleIdx(0);
+    setScherm("module");
+  }
+
+  function moduleDone(score, max) {
+    const mod = DAGPLAN[moduleIdx];
+    const nieuweScores = { ...scores, [mod.id]: { score, max, naam: mod.naam, icoon: mod.icoon } };
+    setScores(nieuweScores);
+
+    // adaptief: niveau omhoog bij ≥90%, terug naar vorige bij <40%
+    const nieuweNiveaus = { ...niveaus };
+    if (mod.id !== "uitdaging") {
+      const pct = score / max;
+      if (pct >= 0.9 && nieuweNiveaus[mod.id] < 3) nieuweNiveaus[mod.id] += 1;
+      else if (pct < 0.4 && nieuweNiveaus[mod.id] > 1) nieuweNiveaus[mod.id] -= 1;
+      setNiveaus(nieuweNiveaus);
+    }
+
+    if (moduleIdx + 1 >= DAGPLAN.length) {
+      // dag klaar → sticker + streak
+      const vandaag = todayKey();
+      const gisteren = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const nieuweStreak = laatsteDag === gisteren ? streak + 1 : laatsteDag === vandaag ? streak : 1;
+      const beschikbaar = STICKERS.filter(s => !stickers.includes(s));
+      const nieuweSticker = beschikbaar.length ? pick(beschikbaar) : pick(STICKERS);
+      const nieuweStickers = [...stickers, nieuweSticker];
+      setStickers(nieuweStickers);
+      setStreak(nieuweStreak);
+      setLaatsteDag(vandaag);
+      bewaar({ niveaus: nieuweNiveaus, stickers: nieuweStickers, streak: nieuweStreak, laatsteDag: vandaag });
+      setConfetti(true);
+      setTimeout(() => setConfetti(false), 3500);
+      setScherm("klaar");
+    } else {
+      setModuleIdx(i => i + 1);
+    }
+  }
+
+  const totaal = Object.values(scores).reduce((a, b) => a + b.score, 0);
+  const totaalMax = Object.values(scores).reduce((a, b) => a + b.max, 0);
+  const pct = totaalMax ? Math.round((totaal / totaalMax) * 100) : 0;
+  const nieuwsteSticker = stickers[stickers.length - 1];
+
+  return (
+    <div className="app">
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        @keyframes confFall { to { transform: translateY(110vh) rotate(360deg); opacity: 0.6; } }
+        @keyframes popIn { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .app {
+          min-height: 100vh;
+          background: linear-gradient(165deg, #fdf6ee 0%, #f0ecff 55%, #e6f4ee 100%);
+          font-family: 'Comic Sans MS', 'Segoe UI', system-ui, sans-serif;
+          display: flex; flex-direction: column; align-items: center;
+          padding-bottom: 32px;
+        }
+        .topbar {
+          width: 100%; background: linear-gradient(90deg, #7a5fc4, #5b8def);
+          padding: 14px 20px; display: flex; justify-content: space-between; align-items: center;
+          box-shadow: 0 3px 14px rgba(60,40,140,0.2);
+        }
+        .card {
+          background: white; border-radius: 26px; padding: 24px 20px;
+          width: 100%; max-width: 430px; text-align: center;
+          box-shadow: 0 10px 36px rgba(90,60,170,0.13);
+          animation: popIn 0.35s ease;
+        }
+        .badge {
+          display: inline-block; color: white; font-weight: 800; font-size: 14px;
+          padding: 7px 16px; border-radius: 20px; margin-bottom: 12px;
+        }
+        .voortgang { display: flex; gap: 6px; justify-content: center; margin-bottom: 16px; }
+        .stip { width: 12px; height: 12px; border-radius: 50%; background: #e4ddf2; transition: all 0.3s; }
+        .stip.klaar { background: #6fc47a; }
+        .stip.nu { background: #7a5fc4; transform: scale(1.4); }
+        .grote-som { font-size: 44px; font-weight: 900; color: #3a2d6e; margin: 14px 0 18px; }
+        .pad-btn {
+          height: 60px; font-size: 26px; font-weight: 800; border: none;
+          border-radius: 16px; background: #f0ecff; color: #3a2d6e; cursor: pointer;
+          box-shadow: 0 3px 0 #d4cbee; transition: transform 0.08s;
+        }
+        .pad-btn:active { transform: translateY(2px); box-shadow: none; }
+        .pad-btn:disabled { opacity: 0.45; }
+        .pad-del { background: #fde8e8; box-shadow: 0 3px 0 #f0c8c8; }
+        .pad-ok { background: #6fc47a; color: white; box-shadow: 0 3px 0 #4d9e58; }
+        .btn-groot {
+          background: #7a5fc4; color: white; border: none; border-radius: 18px;
+          padding: 16px 34px; font-size: 19px; font-weight: 800; cursor: pointer;
+          font-family: inherit; box-shadow: 0 4px 0 #5a43a0; transition: transform 0.08s;
+        }
+        .btn-groot:active { transform: translateY(3px); box-shadow: none; }
+        .btn-groot:disabled { background: #cfc8e2; box-shadow: 0 4px 0 #b5acd0; }
+        .feedback { font-size: 19px; font-weight: 800; margin: 10px 0 14px; animation: popIn 0.25s; }
+        .fb-goed { color: #2d8a3e; }
+        .fb-bijna { color: #d4880f; }
+        .fb-oplossing { color: #c0506a; }
+        .hint-tekst { background: #fff7e0; border-radius: 12px; padding: 10px 14px;
+          font-size: 15px; color: #7a5a10; margin-bottom: 12px; }
+        .huis-vak {
+          width: 58px; height: 58px; background: white; border: 3px solid #e8852e;
+          border-radius: 10px; display: flex; align-items: center; justify-content: center;
+          font-size: 28px; font-weight: 800; color: #7a4010;
+        }
+        .huis-leeg { border-style: dashed; color: #c0a080; background: #fffaf2; }
+        .spel-vak {
+          width: 44px; height: 52px; border: 3px solid #9b59b6; border-radius: 10px;
+          background: #faf3ff; display: flex; align-items: center; justify-content: center;
+          font-size: 24px; font-weight: 800; color: #5a2d72;
+        }
+        .letter-tile {
+          width: 50px; height: 50px; font-size: 24px; font-weight: 800;
+          border: none; border-radius: 12px; background: #ead9f5; color: #5a2d72;
+          cursor: pointer; box-shadow: 0 3px 0 #c9a8dd; font-family: inherit;
+          transition: transform 0.08s;
+        }
+        .letter-tile:active { transform: translateY(2px); box-shadow: none; }
+        .letter-tile:disabled { opacity: 0.25; }
+        .luister-btn {
+          background: #e0f0ff; border: 3px solid #5b8def; border-radius: 16px;
+          padding: 12px 22px; font-size: 17px; font-weight: 800; color: #2c5aa8;
+          cursor: pointer; font-family: inherit; margin: 6px 0;
+        }
+        .lees-zin {
+          background: #f0faf2; border: 3px solid #6fc47a; border-radius: 16px;
+          padding: 18px 16px; font-size: 21px; font-weight: 700; line-height: 1.6;
+          color: #1d4a26; margin: 8px 0 14px;
+        }
+        .lees-vraag { font-size: 19px; font-weight: 800; color: #3a2d6e; margin: 10px 0 14px; }
+        .optie-btn {
+          background: white; border: 3px solid #7a5fc4; border-radius: 16px;
+          padding: 14px 18px; font-size: 18px; font-weight: 700; color: #3a2d6e;
+          cursor: pointer; font-family: inherit; transition: all 0.12s;
+        }
+        .optie-btn:active { background: #f0ecff; transform: scale(0.97); }
+        .home-tegel {
+          background: white; border-radius: 18px; padding: 14px 10px;
+          box-shadow: 0 5px 18px rgba(90,60,170,0.1);
+          display: flex; flex-direction: column; align-items: center; gap: 4px;
+        }
+        .niveau-balkjes { display: flex; gap: 3px; }
+        .niveau-balkje { width: 14px; height: 6px; border-radius: 3px; background: #e4ddf2; }
+        .niveau-balkje.actief { background: #6fc47a; }
+      `}</style>
+
+      {confetti && <Confetti />}
+
+      {/* TOPBAR */}
+      <div className="topbar">
+        <div>
+          <div style={{ color: "rgba(255,255,255,0.85)", fontSize: 12, fontWeight: 700 }}>
+            {streak > 0 ? `🔥 ${streak} ${streak === 1 ? "dag" : "dagen"} op rij!` : "Zomerschool"}
+          </div>
+          <div style={{ color: "white", fontWeight: 900, fontSize: 19 }}>🦊 Lucie's Oefenavontuur</div>
+        </div>
+        <div style={{ background: "rgba(255,255,255,0.22)", borderRadius: 14, padding: "7px 14px",
+          color: "white", fontWeight: 800, fontSize: 14 }}>
+          {scherm === "module" ? `${moduleIdx + 1}/${DAGPLAN.length}` : `${stickers.length} 🏅`}
+        </div>
+      </div>
+
+      <div style={{ width: "100%", maxWidth: 470, padding: "20px 14px", display: "flex",
+        flexDirection: "column", alignItems: "center", gap: 14, flex: 1,
+        justifyContent: scherm === "home" ? "center" : "flex-start" }}>
+
+        {/* ── HOME ── */}
+        {scherm === "home" && geladen && (
+          <div style={{ width: "100%", textAlign: "center" }}>
+            <div style={{ fontSize: 64, marginBottom: 4 }}>🦊</div>
+            <h1 style={{ fontSize: 27, color: "#3a2d6e", marginBottom: 6 }}>Hallo Lucie!</h1>
+            <p style={{ color: "#7a5fc4", fontSize: 17, fontWeight: 700, marginBottom: 4 }}>
+              {laatsteDag === todayKey() ? "Je hebt vandaag al geoefend — extra ronde? 💪" : "Klaar voor je dagelijkse avontuur?"}
+            </p>
+            <p style={{ color: "#a89cc8", fontSize: 13, marginBottom: 22 }}>6 spelletjes · ±25 minuten</p>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 20 }}>
+              {DAGPLAN.map(m => (
+                <div key={m.id} className="home-tegel">
+                  <div style={{ fontSize: 26 }}>{m.icoon}</div>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: "#3a2d6e" }}>{m.naam}</div>
+                  {niveaus[m.id] && (
+                    <div className="niveau-balkjes">
+                      {[1,2,3].map(l => (
+                        <span key={l} className={`niveau-balkje ${l <= niveaus[m.id] ? "actief" : ""}`} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {stickers.length > 0 && (
+              <div style={{ background: "white", borderRadius: 18, padding: "12px 16px", marginBottom: 20,
+                boxShadow: "0 5px 18px rgba(90,60,170,0.1)" }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "#a89cc8", marginBottom: 6 }}>
+                  JOUW STICKERVERZAMELING
+                </div>
+                <div style={{ fontSize: 26, letterSpacing: 4 }}>{stickers.join("")}</div>
+              </div>
+            )}
+
+            <button className="btn-groot" style={{ fontSize: 21, padding: "18px 44px" }} onClick={start}>
+              Start! 🚀
+            </button>
+
+            <div style={{ marginTop: 22 }}>
+              <button onClick={() => setScherm("backup")} style={{
+                background: "none", border: "none", color: "#a89cc8",
+                fontSize: 13, fontWeight: 700, cursor: "pointer", textDecoration: "underline",
+                fontFamily: "inherit" }}>
+                💾 Voortgang bewaren / overzetten
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── BACK-UP / HERSTEL ── */}
+        {scherm === "backup" && (
+          <BackupScherm
+            huidig={{ niveaus, stickers, streak, laatsteDag }}
+            opHerstel={(d) => {
+              setNiveaus(d.niveaus || niveaus);
+              setStickers(d.stickers || []);
+              setStreak(d.streak || 0);
+              setLaatsteDag(d.laatsteDag || null);
+              bewaar(d);
+              setScherm("home");
+            }}
+            terug={() => setScherm("home")}
+          />
+        )}
+
+        {/* ── MODULES ── */}
+        {scherm === "module" && (
+          <>
+            <Mascotte mood="neutraal" />
+            {DAGPLAN[moduleIdx].id === "plus" && (
+              <RekenModule soort="plus" level={niveaus.plus} aantal={8} onDone={moduleDone} key={`p${moduleIdx}`} />
+            )}
+            {DAGPLAN[moduleIdx].id === "min" && (
+              <RekenModule soort="min" level={niveaus.min} aantal={6} onDone={moduleDone} key={`m${moduleIdx}`} />
+            )}
+            {DAGPLAN[moduleIdx].id === "splits" && (
+              <SplitsModule level={niveaus.splits} aantal={6} onDone={moduleDone} key={`s${moduleIdx}`} />
+            )}
+            {DAGPLAN[moduleIdx].id === "spelling" && (
+              <SpellingModule level={niveaus.spelling} aantal={5} onDone={moduleDone} key={`sp${moduleIdx}`} />
+            )}
+            {DAGPLAN[moduleIdx].id === "lezen" && (
+              <LeesModule level={niveaus.lezen} aantal={4} onDone={moduleDone} key={`l${moduleIdx}`} />
+            )}
+            {DAGPLAN[moduleIdx].id === "uitdaging" && (
+              <UitdagingModule onDone={moduleDone} key={`u${moduleIdx}`} />
+            )}
+          </>
+        )}
+
+        {/* ── DAG KLAAR ── */}
+        {scherm === "klaar" && (
+          <div className="card" style={{ padding: "30px 22px" }}>
+            <div style={{ fontSize: 62 }}>🏆</div>
+            <h2 style={{ fontSize: 25, color: "#3a2d6e", margin: "6px 0" }}>Dag klaar, Lucie!</h2>
+            <p style={{ color: "#7a5fc4", fontWeight: 700, marginBottom: 16 }}>
+              {pct >= 85 ? "Je bent een echte ster! 🌟" : pct >= 65 ? "Heel knap gewerkt! 💪" : "Goed volgehouden — morgen weer beter! 🌱"}
+            </p>
+
+            <div style={{ background: "linear-gradient(135deg,#f3eeff,#e6f4ee)", borderRadius: 20,
+              padding: 18, marginBottom: 16, border: "3px solid #d4cbee" }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "#a89cc8" }}>NIEUWE STICKER VERDIEND!</div>
+              <div style={{ fontSize: 58, animation: "popIn 0.5s" }}>{nieuwsteSticker}</div>
+              {streak > 1 && <div style={{ fontWeight: 800, color: "#d4880f" }}>🔥 {streak} dagen op rij!</div>}
+            </div>
+
+            <div style={{ textAlign: "left", marginBottom: 18 }}>
+              {Object.values(scores).map((s, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 7 }}>
+                  <span style={{ fontSize: 18 }}>{s.icoon}</span>
+                  <span style={{ flex: 1, fontSize: 14, fontWeight: 700, color: "#5a4d8e" }}>{s.naam}</span>
+                  <div style={{ width: 110, background: "#ece6f8", borderRadius: 8, height: 12, overflow: "hidden" }}>
+                    <div style={{ width: `${(s.score / s.max) * 100}%`, background: "#6fc47a", height: "100%" }} />
+                  </div>
+                  <span style={{ fontSize: 13, fontWeight: 800, color: "#3a2d6e", minWidth: 44, textAlign: "right" }}>
+                    {Math.round(s.score * 10) / 10}/{s.max}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <button className="btn-groot" onClick={() => setScherm("home")}>Naar start 🏠</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<LucieZomerschool />);
+</script>
+</body>
+</html>
